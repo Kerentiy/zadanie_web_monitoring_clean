@@ -9,6 +9,7 @@ endif
 
 .DEFAULT_GOAL := help
 .PHONY: help init build up down ps logs clean composer config-encrypt migrate test test-db sh psql \
+	frontend-install frontend-dev frontend-build frontend-check frontend-format frontend-preview \
 	mon-up mon-down mon-ps mon-check mon-reload pg-monitoring \
 	logs-up logs-down \
 	demo-db-down demo-db-up demo-load demo-errors demo-slow
@@ -45,6 +46,11 @@ help:
 	@echo "make migrate        — применить идемпотентные SQL-схемы и новые миграции"
 	@echo "make test           — запустить unit/smoke-тесты приложения"
 	@echo "make test-db        — проверить CRUD, изоляцию владельцев и каскады PostgreSQL"
+	@echo "make frontend-install — установить зависимости React-клиента"
+	@echo "make frontend-dev     — запустить Vite с прокси API на localhost:8080"
+	@echo "make frontend-build   — собрать React SPA для Docker/Nginx"
+	@echo "make frontend-check   — typecheck, oxlint, Steiger и Prettier"
+	@echo "make frontend-format  — отформатировать клиентский код"
 	@echo "make sh             — shell в php-контейнере"
 	@echo "make psql      — консоль psql к postgres"
 	@echo ""
@@ -133,6 +139,26 @@ test:
 # Интеграционный тест прогоняет миграции и временно создаёт тестовые записи в PostgreSQL.
 test-db:
 	docker compose exec -T php php tests/integration.php
+
+# Локальная разработка React SPA. Vite проксирует /api на Docker-стек :8080.
+frontend-install:
+	cd frontend && npm ci
+
+frontend-dev:
+	cd frontend && npm run dev
+
+# Собирает TypeScript и статические файлы; Docker Nginx выполняет эту сборку автоматически.
+frontend-build:
+	cd frontend && npm run build
+
+frontend-check:
+	cd frontend && npm run check
+
+frontend-format:
+	cd frontend && npm run format
+
+frontend-preview:
+	cd frontend && npm run preview
 
 sh:
 	docker compose exec php sh
