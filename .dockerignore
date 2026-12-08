@@ -1,4 +1,10 @@
 .git
 .env
 vendor
+app/vendor
+app/config/*.enc
+**/node_modules
+frontend/dist
+frontend/.vite
+.npm
 .DS_Store

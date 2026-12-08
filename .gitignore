@@ -1,2 +1,6 @@
 .env
 app/vendor/
+app/config/*.enc
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/

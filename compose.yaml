@@ -1,7 +1,8 @@
 services:
   nginx:
     build:
-      context: ./docker/nginx
+      context: .
+      dockerfile: docker/nginx/Dockerfile
     # build + image одновременно: собирается локально, но с тем же тегом,
     # под которым образ будет виден в `docker images` (пригодится и для CI)
     image: ${DOCKERHUB_NAMESPACE}/devops-course-nginx:${IMAGE_TAG}
@@ -42,6 +43,8 @@ services:
       DB_NAME: ${POSTGRES_DB}
       DB_USER: ${POSTGRES_USER}
       DB_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_CONFIG_KEY: ${APP_CONFIG_KEY:-}
+      APP_CONFIG_REQUIRED: ${APP_CONFIG_REQUIRED:-0}
       SESSION_TTL: ${SESSION_TTL:-1440}
     depends_on:
       postgres:
@@ -71,6 +74,8 @@ services:
       DB_NAME: ${POSTGRES_DB}
       DB_USER: ${POSTGRES_USER}
       DB_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_CONFIG_KEY: ${APP_CONFIG_KEY:-}
+      APP_CONFIG_REQUIRED: ${APP_CONFIG_REQUIRED:-0}
       SESSION_TTL: ${SESSION_TTL:-1440}
     depends_on:
       postgres:

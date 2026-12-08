@@ -54,8 +54,8 @@ register_shutdown_function(static function () use ($appRequestStart): void {
     if ($appRoute === 'other') {
         $route = 'other';
     } elseif (is_string($appRoute)) {
-        // The router only publishes declared static paths; reject unexpected values.
-        $route = preg_match('#^/(?:[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*)?$#', $appRoute) === 1
+        // The router publishes only declared paths, replacing dynamic IDs with :id.
+        $route = preg_match('#^/(?:[A-Za-z0-9_:-]+(?:/[A-Za-z0-9_:-]+)*)?$#', $appRoute) === 1
             ? $appRoute
             : 'other';
     } else {
