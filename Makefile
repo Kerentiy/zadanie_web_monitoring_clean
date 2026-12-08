@@ -8,8 +8,8 @@ export
 endif
 
 .DEFAULT_GOAL := help
-.PHONY: help init build up down ps logs clean composer sh psql \
-	mon-up mon-down mon-ps mon-check mon-reload pg-monitoring migrate \
+.PHONY: help init build up down ps logs clean composer config-encrypt migrate test test-db sh psql \
+	mon-up mon-down mon-ps mon-check mon-reload pg-monitoring \
 	logs-up logs-down \
 	demo-db-down demo-db-up demo-load demo-errors demo-slow
 
@@ -40,9 +40,12 @@ help:
 	@echo "make ps        — статус контейнеров"
 	@echo "make logs      — логи всех сервисов (follow)"
 	@echo "make clean     — down -v: остановить всё и удалить volume'ы (данные БД и метрики будут потеряны)"
-	@echo "make composer  — composer install внутри php-контейнера"
-	@echo "make migrate   — создать/обновить таблицы сессий и cron на существующей БД"
-	@echo "make sh        — shell в php-контейнере"
+	@echo "make composer       — composer install внутри php-контейнера"
+	@echo "make config-encrypt — зашифровать DB-конфиг ключом из .env"
+	@echo "make migrate        — применить идемпотентные SQL-схемы и новые миграции"
+	@echo "make test           — запустить unit/smoke-тесты приложения"
+	@echo "make test-db        — проверить CRUD, изоляцию владельцев и каскады PostgreSQL"
+	@echo "make sh             — shell в php-контейнере"
 	@echo "make psql      — консоль psql к postgres"
 	@echo ""
 	@echo "Мониторинг (Prometheus + экспортеры):"
@@ -64,12 +67,12 @@ help:
 	@echo "make demo-errors  — всплеск ошибок (без алерта), затем поток 5xx: HighErrorRate (~6 мин)"
 	@echo "make demo-slow    — медленные запросы к БД: latency, slow-log, pg_stat_statements (~4 мин)"
 
-# Создаёт .env из примера и подставляет реальные UID/GID текущего пользователя,
-# чтобы файлы, которые php-fpm пишет в bind mount (например app/vendor), на Linux-хосте
-# принадлежали не root/произвольному системному uid, а текущему пользователю
+# Создаёт .env при первом запуске и дополняет его ключом, если .env остался от старой версии.
+# UID/GID выставляются только для нового файла, чтобы не менять существующие настройки пользователя.
 init:
-	@if [ -f .env ]; then \
-		echo ".env уже существует, пропускаю"; \
+	@set -eu; umask 077; \
+	if [ -f .env ]; then \
+		echo ".env уже существует, сохраняю его настройки"; \
 	else \
 		cp .env.example .env; \
 		CURRENT_UID=$$(id -u); \
@@ -78,7 +81,19 @@ init:
 		sed -i.bak "s/^GID=.*/GID=$$CURRENT_GID/" .env; \
 		rm -f .env.bak; \
 		echo ".env создан (UID=$$CURRENT_UID, GID=$$CURRENT_GID)"; \
-	fi
+	fi; \
+	if ! grep -q '^APP_CONFIG_KEY=.' .env; then \
+		APP_CONFIG_KEY=$$(openssl rand -base64 32 | tr -d '\n'); \
+		test -n "$$APP_CONFIG_KEY"; \
+		if grep -q '^APP_CONFIG_KEY=' .env; then \
+			sed -i.bak "s|^APP_CONFIG_KEY=.*|APP_CONFIG_KEY=$$APP_CONFIG_KEY|" .env; \
+			rm -f .env.bak; \
+		else \
+			printf '\nAPP_CONFIG_KEY=%s\n' "$$APP_CONFIG_KEY" >> .env; \
+		fi; \
+		echo "APP_CONFIG_KEY сгенерирован и сохранён только в .env"; \
+	fi; \
+	chmod 0600 .env
 
 build:
 	docker compose build
@@ -103,9 +118,21 @@ clean:
 composer:
 	docker compose exec -u www-data php composer install
 
-# Идемпотентные схемы сессий, cron и пользователей; нужен для существующего pgdata.
+# Записать секреты из .env в зашифрованный файл внутри app/config (путь исключён из Git).
+config-encrypt:
+	docker compose exec -T -u www-data php php bin/config.php encrypt-db
+
+# Применить все версионированные миграции приложения через PHP migration runner.
 migrate:
-	docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U $(POSTGRES_USER) -d $(POSTGRES_DB) -f /docker-entrypoint-initdb.d/03-app-features.sql -f /docker-entrypoint-initdb.d/04-auth.sql
+	docker compose exec -T php php bin/migrate.php
+
+# Самодостаточные unit/smoke-тесты (не требуют подключения к базе).
+test:
+	docker compose exec -T php php tests/run.php
+
+# Интеграционный тест прогоняет миграции и временно создаёт тестовые записи в PostgreSQL.
+test-db:
+	docker compose exec -T php php tests/integration.php
 
 sh:
 	docker compose exec php sh

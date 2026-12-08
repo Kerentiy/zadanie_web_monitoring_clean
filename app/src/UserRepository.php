@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App;
 
+use App\Models\User;
 use PDOException;
 
 final class UserRepository
 {
-    /** @return array{id: int|string, email: string}|null */
-    public function create(string $email, string $passwordHash): ?array
+    public function create(string $email, string $passwordHash): ?User
     {
         try {
             $stmt = Database::connect()->prepare(
@@ -17,7 +17,7 @@ final class UserRepository
             );
             $stmt->execute(['email' => $email, 'password_hash' => $passwordHash]);
             $user = $stmt->fetch();
-            return $user === false ? null : $user;
+            return $user === false ? null : User::fromRow($user);
         } catch (PDOException $e) {
             $sqlState = (string) ($e->errorInfo[0] ?? $e->getCode());
             if ($sqlState === '23505') {
@@ -27,23 +27,21 @@ final class UserRepository
         }
     }
 
-    /** @return array{id: int|string, email: string, password_hash: string}|null */
-    public function findByEmail(string $email): ?array
+    public function findByEmail(string $email): ?User
     {
         $stmt = Database::connect()->prepare(
             'SELECT id, email, password_hash FROM app_users WHERE email = :email'
         );
         $stmt->execute(['email' => $email]);
         $user = $stmt->fetch();
-        return $user === false ? null : $user;
+        return $user === false ? null : User::fromRow($user);
     }
 
-    /** @return array{id: int|string, email: string}|null */
-    public function findById(int $id): ?array
+    public function findById(int $id): ?User
     {
         $stmt = Database::connect()->prepare('SELECT id, email FROM app_users WHERE id = :id');
         $stmt->execute(['id' => $id]);
         $user = $stmt->fetch();
-        return $user === false ? null : $user;
+        return $user === false ? null : User::fromRow($user);
     }
 }

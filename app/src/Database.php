@@ -10,11 +10,12 @@ final class Database
 {
     public static function connect(): PDO
     {
-        $host = getenv('DB_HOST') ?: 'postgres';
-        $port = getenv('DB_PORT') ?: '5432';
-        $name = getenv('DB_NAME') ?: 'app';
-        $user = getenv('DB_USER') ?: 'app';
-        $password = getenv('DB_PASSWORD') ?: '';
+        $encrypted = EncryptedConfig::databaseSettings() ?? [];
+        $host = $encrypted['host'] ?? (getenv('DB_HOST') ?: 'postgres');
+        $port = $encrypted['port'] ?? (getenv('DB_PORT') ?: '5432');
+        $name = $encrypted['name'] ?? (getenv('DB_NAME') ?: 'app');
+        $user = $encrypted['user'] ?? (getenv('DB_USER') ?: 'app');
+        $password = $encrypted['password'] ?? (getenv('DB_PASSWORD') ?: '');
 
         $dsn = sprintf('pgsql:host=%s;port=%s;dbname=%s', $host, $port, $name);
 

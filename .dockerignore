@@ -1,4 +1,6 @@
 .git
 .env
 vendor
+app/vendor
+app/config/*.enc
 .DS_Store
