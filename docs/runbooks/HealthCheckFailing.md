@@ -5,7 +5,9 @@
 
 **Как проверить.**
 - `curl -i http://127.0.0.1:8080/health.php` — код и тело. `503` и
-  `"database":"fail"` — проблема с БД; `502` — nginx не достучался до php-fpm.
+  `"database":"fail"` — проблема с БД; `"schema":"fail"` — не применены
+  прикладные миграции (после проверки БД выполните `make migrate`); `502` — nginx
+  не достучался до php-fpm.
 - `curl -i http://127.0.0.1:8080/nginx-health` — жив ли сам nginx.
 - В Prometheus: `probe_http_status_code`, `probe_failed_due_to_regex`
   (ответ 200, но тело не то).

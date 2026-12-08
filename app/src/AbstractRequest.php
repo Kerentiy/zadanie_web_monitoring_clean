@@ -33,7 +33,11 @@ abstract class AbstractRequest
             return ResponseModel::failure('Для этого действия требуется POST.', [], 405);
         }
 
-        $payload = $this->request->post;
+        $payload = $this->request->input();
+        $headerToken = $this->request->header('X-CSRF-Token');
+        if ($headerToken !== null) {
+            $payload['_csrf_token'] = $headerToken;
+        }
         $errors = [];
         foreach ($this->parameterValidators() as $name => $validators) {
             $value = $payload[$name] ?? null;

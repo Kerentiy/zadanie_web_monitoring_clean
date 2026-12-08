@@ -32,21 +32,22 @@ final class AuthService
         if ($user === null) {
             return false;
         }
-        $this->authenticate((int) $user['id']);
+        $this->authenticate($user->id);
         return true;
     }
 
     public function login(string $email, string $password): bool
     {
         $user = $this->users->findByEmail(strtolower(trim($email)));
-        if ($user === null || !password_verify($password, $user['password_hash'])) {
+        $passwordHash = $user?->passwordHash();
+        if ($user === null || $passwordHash === null || !password_verify($password, $passwordHash)) {
             return false;
         }
-        $this->authenticate((int) $user['id']);
+        $this->authenticate($user->id);
         return true;
     }
 
-    /** @return array{id: int|string, email: string}|null */
+    /** @return array{id: int, email: string}|null */
     public function currentUser(): ?array
     {
         Session::start();
@@ -58,8 +59,9 @@ final class AuthService
         $user = $this->users->findById($id);
         if ($user === null) {
             unset($_SESSION['user_id']);
+            return null;
         }
-        return $user;
+        return $user->toArray();
     }
 
     public function logout(): void
@@ -85,5 +87,7 @@ final class AuthService
             throw new \RuntimeException('Не удалось обновить идентификатор сессии.');
         }
         $_SESSION['user_id'] = $userId;
+        // Invalidate a pre-authentication CSRF token after privilege elevation.
+        $_SESSION['_csrf_token'] = bin2hex(random_bytes(32));
     }
 }

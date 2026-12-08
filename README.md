@@ -27,7 +27,7 @@ Prometheus собирает метрики компонентов из конф�
 - `app_cron_last_duration_seconds` — длительность последнего запуска;
 - `app_cron_consecutive_failures` — число последовательных ошибок.
 
-В `app/public/metrics.php` эти метрики включаются в ответ эндпоинта приложения. В `docker/prometheus/rules/alerts.yml` добавлены алерты `CronJobNeverRun`, `CronJobStale` и `CronJobFailures`. Их инструкции по диагностике находятся в `docs/runbooks/CronJobStale.md`.
+В `app/public/metrics.php` эти метрики включаются в ответ эндпоинта приложения. В `docker/prometheus/rules/alerts.yml` добавлены алерты `CronJobNeverRun`, `CronJobStale` и `CronJobFailures`. Их инструкции по диагностике находятся в `docs/runbooks/CronJobStale.md`. `/health.php` проверяет соединение с БД и наличие таблиц, требуемых миграциями, поэтому сервис становится ready только после `make migrate`.
 
 В `docker/grafana/dashboards/service/service-overview.json` добавлены панели для heartbeat, результатов запусков, длительности и последовательных ошибок. Источник данных уже настроен через Grafana provisioning, поэтому вручную добавлять datasource не нужно.
 
@@ -51,7 +51,7 @@ Prometheus собирает метрики компонентов из конф�
 - `app/src/HomeController.php` и `app/src/NoteController.php` — главная страница и создание заметки.
 - `app/src/SessionController.php` — демонстрация работы PostgreSQL-сессии.
 
-В `app/src/Router.php` и `app/instrumentation/prepend.php` также согласованы имена маршрутов в HTTP-метриках: для объявленных маршрутов используется статический путь, а неизвестные URL объединяются в `other`. Это сохраняет разбивку метрик по маршрутам и ограничивает кардинальность Prometheus.
+В `app/src/Router.php` и `app/instrumentation/prepend.php` также согласованы имена маршрутов в HTTP-метриках: для динамических маршрутов ID заменяется на `:id`, а неизвестные URL объединяются в `other`. Это сохраняет разбивку метрик по маршрутам и ограничивает кардинальность Prometheus.
 
 ### MVC, валидация и авторизация
 
@@ -59,11 +59,33 @@ Prometheus собирает метрики компонентов из конф�
 - `app/src/AbstractRequest.php` — базовый сценарий POST-запроса: проверка метода, параметров, бизнес-логики и затем вызов `execute($payload)`. Конкретные запросы — `RegisterUserRequest`, `LoginUserRequest` и `LogoutUserRequest`.
 - `app/src/ResponseModel.php` — модель результата use-case: успех/ошибка, field errors, HTTP-статус и путь для redirect. `FrontendController` превращает результат в HTML-форму, ошибку или redirect.
 - `app/src/UserRepository.php` — параметризованные SQL-запросы к таблице пользователей.
+- `app/src/Log.php` — структурированные JSON-логи в stderr с request ID для связи nginx/PHP/PostgreSQL.
+- `app/tests/run.php` — самодостаточные unit/smoke-проверки, запускаются через `make test` без дополнительных Composer-пакетов.
 - `app/src/AuthService.php` — регистрация, вход, текущий пользователь и выход. Пароль хранится только как `password_hash`, при входе проверяется через `password_verify`; после входа меняется ID сессии. Формы защищены CSRF-токеном из серверной сессии.
 - `app/src/FrontendController.php` обрабатывает GET/POST `/register`, GET/POST `/login` и POST `/logout`; маршруты зарегистрированы в `app/public/index.php`. Главная страница показывает состояние авторизации и ссылки на соответствующие действия.
 - `docker/postgres/initdb/04-auth.sql` создаёт `app_users` с уникальным email и хешем пароля.
 
-`make migrate` идемпотентно применяет `03-app-features.sql` и `04-auth.sql` на уже существующем томе PostgreSQL. При создании нового тома обе схемы создаются initdb автоматически.
+При запуске нового PostgreSQL-тома initdb заранее создаёт таблицы сессий, cron и пользователей. `make migrate` запускает версионированные миграции приложения; они идемпотентно согласованы с этими initdb-таблицами и также подходят для уже существующего тома.
+
+### REST API для SPA
+
+Добавлены JSON-эндпоинты авторизации и CRUD для досок, колонок и карточек. `Request` читает JSON, `Router` поддерживает динамические ID-маршруты, а ответы API используют единые `data`/`error` envelopes. Все сущности доски ограничены владельцем; изменяющие запросы требуют CSRF-токен из сессии.
+
+- `/api/auth/*` — получение CSRF-токена, регистрация, вход, выход и текущий пользователь.
+- `/api/boards` и `/api/boards/{id}` — CRUD досок; подробный ответ включает колонки и карточки.
+- `/api/boards/{id}/columns`, `/api/columns/{id}` — CRUD колонок.
+- `/api/columns/{id}/cards`, `/api/cards/{id}` — CRUD карточек и перемещение карточки в колонку того же пользователя.
+- `docs/api.md` — контракт, валидация, CSRF и примеры запросов.
+
+В `app/src/Models` находятся типизированные модели строк, а `BoardRepository`, `BoardColumnRepository` и `CardRepository` инкапсулируют параметризованные PDO-запросы. Позиции при создании назначаются под блокировкой родительской доски/колонки. Пока data-mapper слой использует PDO напрямую, без добавления Eloquent и дополнительных Composer-зависимостей.
+
+### Миграции и конфигурация
+
+- `app/src/MigrationRunner.php` применяет файлы в лексикографическом порядке, пишет историю в `app_schema_migrations` и сериализует параллельные запуски advisory lock'ом PostgreSQL.
+- `app/database/migrations/*.sql` описывают сессии, cron-состояние, пользователей (совместимо со старой схемой), доски, колонки и карточки; внешние ключи каскадно удаляют дочерние сущности.
+- `make init` создаёт приватный ключ `APP_CONFIG_KEY` в локальном `.env`. `make config-encrypt` зашифровывает DB-настройки через libsodium secretbox в `app/config/database.enc` с правами владельца; файл и `.env` игнорируются Git.
+- `Database::connect()` использует зашифрованный файл, если он создан, и сохраняет переменные окружения как fallback для запуска без него. После смены DB-параметров заново выполните `make config-encrypt`; в окружении, где fallback запрещён, задайте `APP_CONFIG_REQUIRED=1`.
+- `make test` запускает изолированные проверки валидаторов, JSON-запросов, роутера и шифрования без требования к работающей БД; `make test-db` проверяет PostgreSQL CRUD, изоляцию владельцев, позиции и каскадное удаление после миграций.
 
 ## Как проверить
 
@@ -73,7 +95,10 @@ Prometheus собирает метрики компонентов из конф�
 make init
 make up
 make composer
+make config-encrypt
 make migrate
+make test
+make test-db
 make mon-up
 ```
 

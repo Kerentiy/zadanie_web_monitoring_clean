@@ -11,7 +11,6 @@ final class RegisterUserRequest extends AbstractRequest
         return [
             'email' => [new RequiredValidator(), new EmailValidator(), new StringLengthValidator(6, 254)],
             'password' => [new RequiredValidator(), new StringLengthValidator(8, 128)],
-            'password_confirmation' => [new RequiredValidator(), new StringLengthValidator(8, 128)],
             '_csrf_token' => [new RequiredValidator()],
         ];
     }
@@ -19,7 +18,8 @@ final class RegisterUserRequest extends AbstractRequest
     protected function validateLogic(array $payload): array
     {
         $errors = [];
-        if (($payload['password'] ?? null) !== ($payload['password_confirmation'] ?? null)) {
+        if (array_key_exists('password_confirmation', $payload)
+            && $payload['password_confirmation'] !== ($payload['password'] ?? null)) {
             $errors['password_confirmation'] = 'Пароли не совпадают.';
         }
         if (!$this->auth->hasValidCsrfToken($payload['_csrf_token'] ?? null)) {
