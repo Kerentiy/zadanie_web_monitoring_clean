@@ -1,7 +1,8 @@
 services:
   nginx:
     build:
-      context: ./docker/nginx
+      context: .
+      dockerfile: docker/nginx/Dockerfile
     # build + image одновременно: собирается локально, но с тем же тегом,
     # под которым образ будет виден в `docker images` (пригодится и для CI)
     image: ${DOCKERHUB_NAMESPACE}/devops-course-nginx:${IMAGE_TAG}
