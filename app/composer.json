@@ -6,11 +6,34 @@
         "php": ">=8.5",
         "ext-pdo_pgsql": "*",
         "ext-apcu": "*",
-        "promphp/prometheus_client_php": "^2.15"
+        "ext-sodium": "*",
+        "ext-curl": "*",
+        "promphp/prometheus_client_php": "^2.15",
+        "monolog/monolog": "^3.13",
+        "j4mie/idiorm": "^1.5.8"
+    },
+    "require-dev": {
+        "ext-pdo_sqlite": "*",
+        "kahlan/kahlan": "^6.1"
     },
     "autoload": {
         "psr-4": {
             "App\\": "src/"
         }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "App\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": [
+            "@php vendor/bin/kahlan --spec=tests/spec",
+            "@php tests/run.php"
+        ],
+        "test-db": "@php tests/integration.php"
+    },
+    "config": {
+        "sort-packages": true
     }
 }

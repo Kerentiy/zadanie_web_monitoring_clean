@@ -44,7 +44,7 @@ help:
 	@echo "make composer       — composer install внутри php-контейнера"
 	@echo "make config-encrypt — зашифровать DB-конфиг ключом из .env"
 	@echo "make migrate        — применить идемпотентные SQL-схемы и новые миграции"
-	@echo "make test           — запустить unit/smoke-тесты приложения"
+	@echo "make test           — запустить Kahlan unit/spec и smoke-тесты приложения"
 	@echo "make test-db        — проверить CRUD, изоляцию владельцев и каскады PostgreSQL"
 	@echo "make frontend-install — установить зависимости React-клиента"
 	@echo "make frontend-dev     — запустить Vite с прокси API на localhost:8080"
@@ -132,13 +132,13 @@ config-encrypt:
 migrate:
 	docker compose exec -T php php bin/migrate.php
 
-# Самодостаточные unit/smoke-тесты (не требуют подключения к базе).
+# Unit/spec-тесты Kahlan и прежние smoke-проверки.
 test:
-	docker compose exec -T php php tests/run.php
+	docker compose exec -T php composer test
 
 # Интеграционный тест прогоняет миграции и временно создаёт тестовые записи в PostgreSQL.
 test-db:
-	docker compose exec -T php php tests/integration.php
+	docker compose exec -T php composer test-db
 
 # Локальная разработка React SPA. Vite проксирует /api на Docker-стек :8080.
 frontend-install:

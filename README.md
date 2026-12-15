@@ -58,9 +58,9 @@ Prometheus собирает метрики компонентов из конф�
 - `app/src/ParameterValidator.php` задаёт контракт валидатора; `RequiredValidator`, `EmailValidator` и `StringLengthValidator` проверяют обязательные поля, email и ограничения длины.
 - `app/src/AbstractRequest.php` — базовый сценарий POST-запроса: проверка метода, параметров, бизнес-логики и затем вызов `execute($payload)`. Конкретные запросы — `RegisterUserRequest`, `LoginUserRequest` и `LogoutUserRequest`.
 - `app/src/ResponseModel.php` — модель результата use-case: успех/ошибка, field errors, HTTP-статус и путь для redirect. `FrontendController` превращает результат в HTML-форму, ошибку или redirect.
-- `app/src/UserRepository.php` — параметризованные SQL-запросы к таблице пользователей.
-- `app/src/Log.php` — структурированные JSON-логи в stderr с request ID для связи nginx/PHP/PostgreSQL.
-- `app/tests/run.php` — самодостаточные unit/smoke-проверки, запускаются через `make test` без дополнительных Composer-пакетов.
+- `app/src/UserRepository.php` — доступ к пользователям через Idiorm с выборочным чтением хеша только в сценарии входа.
+- `app/src/Log.php` — Monolog пишет структурированные JSON-логи в stderr; `StructuredJsonFormatter` сохраняет request ID и плоские поля, которые разбирает существующий Graylog pipeline.
+- Kahlan (`kahlan/kahlan`) запускает unit/spec-проверки через `make test`; прежние быстрые smoke-проверки остаются в `app/tests/run.php`.
 - `app/src/AuthService.php` — регистрация, вход, текущий пользователь и выход. Пароль хранится только как `password_hash`, при входе проверяется через `password_verify`; после входа меняется ID сессии. Формы защищены CSRF-токеном из серверной сессии.
 - `app/src/FrontendController.php` обрабатывает GET/POST `/register`, GET/POST `/login` и POST `/logout`; маршруты зарегистрированы в `app/public/index.php`. Главная страница показывает состояние авторизации и ссылки на соответствующие действия.
 - `docker/postgres/initdb/04-auth.sql` создаёт `app_users` с уникальным email и хешем пароля.
@@ -84,6 +84,12 @@ make frontend-dev
 
 Откройте `http://localhost:5173`. Для обычного Docker-запуска frontend собирается автоматически при `make build`; Node.js на хосте не обязателен.
 
+### Внешние интеграции
+
+В проекте уже настроен обмен данными между приложением и внешними сервисами мониторинга: Prometheus собирает метрики приложения и компонентов, Alertmanager отправляет уведомления по SMTP в Mailpit, а Docker передаёт структурированные логи в Graylog по GELF. Настройки подключаются через `compose.monitoring.yaml` и `compose.logging.yaml`; внешние токены для локального запуска не нужны. Для локальной почты откройте адрес Mailpit из `make help` (по умолчанию `http://127.0.0.1:8025`).
+
+Для интеграции с произвольным внешним обработчиком событий можно задать HTTPS-адрес в `APP_WEBHOOK_URL` и случайный `APP_WEBHOOK_SECRET` длиной не менее 32 байт. Приложение отправляет события `board.*`, `column.*` и `card.*` с JSON-конвертом и заголовком `X-Trello-Signature: sha256=...` (HMAC-SHA256 тела). Webhook выключен, если URL не задан; запрос ограничен таймаутом в 3 секунды, редиректы запрещены. Ошибка доставки пишется в Monolog и не отменяет уже сохранённую CRUD-операцию.
+
 ### REST API для SPA
 
 Добавлены JSON-эндпоинты авторизации и CRUD для досок, колонок и карточек. `Request` читает JSON, `Router` поддерживает динамические ID-маршруты, а ответы API используют единые `data`/`error` envelopes. Все сущности доски ограничены владельцем; изменяющие запросы требуют CSRF-токен из сессии.
@@ -94,7 +100,7 @@ make frontend-dev
 - `/api/columns/{id}/cards`, `/api/cards/{id}` — CRUD карточек и перемещение карточки в колонку того же пользователя.
 - `docs/api.md` — контракт, валидация, CSRF и примеры запросов.
 
-В `app/src/Models` находятся типизированные модели строк, а `BoardRepository`, `BoardColumnRepository` и `CardRepository` инкапсулируют параметризованные PDO-запросы. Позиции при создании назначаются под блокировкой родительской доски/колонки. Пока data-mapper слой использует PDO напрямую, без добавления Eloquent и дополнительных Composer-зависимостей.
+В `app/src/Models` находятся типизированные модели строк. Репозитории используют Idiorm для CRUD-запросов; PDO остаётся доступен там, где нужны PostgreSQL `FOR UPDATE`, advisory locks, сессии и миграции. `Orm` привязывает Idiorm к той же request-local PDO-сессии. Позиции при создании назначаются под блокировкой родительской доски/колонки.
 
 ### Миграции и конфигурация
 
@@ -102,7 +108,9 @@ make frontend-dev
 - `app/database/migrations/*.sql` описывают сессии, cron-состояние, пользователей (совместимо со старой схемой), доски, колонки и карточки; внешние ключи каскадно удаляют дочерние сущности.
 - `make init` создаёт приватный ключ `APP_CONFIG_KEY` в локальном `.env`. `make config-encrypt` зашифровывает DB-настройки через libsodium secretbox в `app/config/database.enc` с правами владельца; файл и `.env` игнорируются Git.
 - `Database::connect()` использует зашифрованный файл, если он создан, и сохраняет переменные окружения как fallback для запуска без него. После смены DB-параметров заново выполните `make config-encrypt`; в окружении, где fallback запрещён, задайте `APP_CONFIG_REQUIRED=1`.
-- `make test` запускает изолированные проверки валидаторов, JSON-запросов, роутера и шифрования без требования к работающей БД; `make test-db` проверяет PostgreSQL CRUD, изоляцию владельцев, позиции и каскадное удаление после миграций.
+- `make test` запускает Kahlan specs (Idiorm-репозитории на SQLite и форматирование Monolog) плюс smoke-проверки валидаторов, JSON-запросов, роутера и шифрования; база PostgreSQL для этого набора не нужна.
+- `make test-db` проверяет PostgreSQL CRUD, изоляцию владельцев, позиции и каскадное удаление после миграций.
+- Composer зависимости закреплены в `app/composer.lock`: Idiorm — ORM, Monolog — PSR-3 логирование, Kahlan — тестовый фреймворк.
 
 ## Как проверить
 
