@@ -42,7 +42,9 @@ final class BoardColumnRepository
         $pdo->beginTransaction();
         try {
             // Serialize inserts for this board so automatic positions remain predictable.
-            $board = $pdo->prepare('SELECT id FROM boards WHERE id = :id AND owner_id = :owner_id FOR UPDATE');
+            // SQLite-backed unit specs have no row-level locks; production PostgreSQL does.
+            $rowLock = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'pgsql' ? ' FOR UPDATE' : '';
+            $board = $pdo->prepare('SELECT id FROM boards WHERE id = :id AND owner_id = :owner_id' . $rowLock);
             $board->execute(['id' => $boardId, 'owner_id' => $ownerId]);
             if ($board->fetchColumn() === false) {
                 $pdo->rollBack();
@@ -55,13 +57,25 @@ final class BoardColumnRepository
                 $position = (int) $next->fetchColumn();
             }
 
+            $record = Orm::table('board_columns')->create([
+                'board_id' => $boardId,
+                'name' => $name,
+                'position' => $position,
+            ]);
+            if (!$record->save()) {
+                throw new \RuntimeException('Unable to create board column.');
+            }
+
             $stmt = $pdo->prepare(<<<'SQL'
-                INSERT INTO board_columns (board_id, name, position)
-                VALUES (:board_id, :name, :position)
-                RETURNING id, board_id, name, position, created_at, updated_at
+                SELECT id, board_id, name, position, created_at, updated_at
+                FROM board_columns WHERE id = :id
                 SQL);
-            $stmt->execute(['board_id' => $boardId, 'name' => $name, 'position' => $position]);
-            $column = BoardColumn::fromRow($stmt->fetch());
+            $stmt->execute(['id' => (int) $record->id()]);
+            $row = $stmt->fetch();
+            if ($row === false) {
+                throw new \RuntimeException('The inserted board column could not be reloaded.');
+            }
+            $column = BoardColumn::fromRow($row);
             $pdo->commit();
             return $column;
         } catch (Throwable $e) {
@@ -75,38 +89,31 @@ final class BoardColumnRepository
     /** @param array{name?: string, position?: int} $changes */
     public function updateForUser(int $id, int $ownerId, array $changes): ?BoardColumn
     {
-        $assignments = [];
-        $params = ['id' => $id, 'owner_id' => $ownerId];
-        foreach (['name', 'position'] as $field) {
-            if (!array_key_exists($field, $changes)) {
-                continue;
-            }
-            $assignments[] = $field . ' = :' . $field;
-            $params[$field] = $changes[$field];
-        }
-        if ($assignments === []) {
-            return $this->findForUser($id, $ownerId);
+        $allowedChanges = array_intersect_key($changes, array_flip(['name', 'position']));
+        $existing = $this->findForUser($id, $ownerId);
+        if ($existing === null || $allowedChanges === []) {
+            return $existing;
         }
 
-        $assignments[] = 'updated_at = now()';
-        $stmt = Database::connect()->prepare(
-            'UPDATE board_columns c SET ' . implode(', ', $assignments)
-            . ' FROM boards b WHERE c.id = :id AND c.board_id = b.id AND b.owner_id = :owner_id '
-            . 'RETURNING c.id, c.board_id, c.name, c.position, c.created_at, c.updated_at'
-        );
-        $stmt->execute($params);
-        $row = $stmt->fetch();
-        return $row === false ? null : BoardColumn::fromRow($row);
+        $record = Orm::table('board_columns')->where('id', $id)->find_one();
+        if ($record === false) {
+            return null;
+        }
+        foreach ($allowedChanges as $field => $value) {
+            $record->set($field, $value);
+        }
+        $record->set_expr('updated_at', 'CURRENT_TIMESTAMP')->save();
+
+        return $this->findForUser($id, $ownerId);
     }
 
     public function deleteForUser(int $id, int $ownerId): bool
     {
-        $stmt = Database::connect()->prepare(<<<'SQL'
-            DELETE FROM board_columns c
-            USING boards b
-            WHERE c.id = :id AND c.board_id = b.id AND b.owner_id = :owner_id
-            SQL);
-        $stmt->execute(['id' => $id, 'owner_id' => $ownerId]);
-        return $stmt->rowCount() > 0;
+        if ($this->findForUser($id, $ownerId) === null) {
+            return false;
+        }
+
+        Orm::table('board_columns')->where('id', $id)->delete_many();
+        return \ORM::get_last_statement()->rowCount() > 0;
     }
 }

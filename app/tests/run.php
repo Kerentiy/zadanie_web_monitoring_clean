@@ -72,19 +72,23 @@ $test('JSON parser rejects array payloads and malformed JSON', static function (
     }
 });
 
-$test('encrypted config round-trips and rejects a wrong key', static function () use ($assertSame, $assertTrue): void {
-    $key = base64_encode(random_bytes(32));
-    $configuration = ['database' => ['host' => 'postgres', 'port' => 5432, 'password' => 'test-secret']];
-    $encrypted = EncryptedConfig::encrypt($configuration, $key);
-    $assertSame($configuration, EncryptedConfig::decrypt($encrypted, $key));
+if (function_exists('sodium_crypto_secretbox')) {
+    $test('encrypted config round-trips and rejects a wrong key', static function () use ($assertSame, $assertTrue): void {
+        $key = base64_encode(random_bytes(32));
+        $configuration = ['database' => ['host' => 'postgres', 'port' => 5432, 'password' => 'test-secret']];
+        $encrypted = EncryptedConfig::encrypt($configuration, $key);
+        $assertSame($configuration, EncryptedConfig::decrypt($encrypted, $key));
 
-    try {
-        EncryptedConfig::decrypt($encrypted, base64_encode(random_bytes(32)));
-        throw new RuntimeException('Expected decryption with another key to fail.');
-    } catch (RuntimeException $e) {
-        $assertTrue(str_contains($e->getMessage(), 'Unable to decrypt'));
-    }
-});
+        try {
+            EncryptedConfig::decrypt($encrypted, base64_encode(random_bytes(32)));
+            throw new RuntimeException('Expected decryption with another key to fail.');
+        } catch (RuntimeException $e) {
+            $assertTrue(str_contains($e->getMessage(), 'Unable to decrypt'));
+        }
+    });
+} else {
+    fwrite(STDOUT, "SKIP encrypted config tests: sodium extension is unavailable.\n");
+}
 
 $test('router extracts numeric IDs and keeps metric labels bounded', static function () use ($assertSame): void {
     $controller = new class extends AbstractController {

@@ -6,18 +6,21 @@ FROM php:8.5-fpm
 ARG UID=1000
 ARG GID=1000
 
-# Системные библиотеки для расширений (pdo_pgsql/intl/zip) и libfcgi-bin —
-# он даёт бинарник cgi-fcgi, которым healthcheck дёргает php-fpm за /ping.
+# Системные библиотеки для PostgreSQL/SQLite PDO, sodium, curl, intl и zip.
+# libfcgi-bin даёт cgi-fcgi для healthcheck php-fpm.
 # opcache начиная с PHP 8.5 вкомпилирован в ядро и отдельной сборки не требует
 # (docker-php-ext-install opcache падает с "cannot stat 'modules/*'" — модуля больше нет).
 # Кэш apt чистим в этом же RUN, чтобы он не оседал отдельным слоем образа
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libpq-dev \
+        libsqlite3-dev \
+        libsodium-dev \
         libicu-dev \
         libzip-dev \
+        libcurl4-openssl-dev \
         libfcgi-bin \
         cron \
-    && docker-php-ext-install -j"$(nproc)" pdo_pgsql \
+    && docker-php-ext-install -j"$(nproc)" pdo_pgsql pdo_sqlite sodium curl \
     && docker-php-ext-install -j"$(nproc)" intl \
     && docker-php-ext-install -j"$(nproc)" zip \
     && rm -rf /var/lib/apt/lists/*

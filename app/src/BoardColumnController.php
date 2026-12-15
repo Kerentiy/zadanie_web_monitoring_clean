@@ -6,12 +6,16 @@ namespace App;
 
 final class BoardColumnController extends ApiController
 {
+    private readonly WebhookNotifier $webhooks;
+
     public function __construct(
         AuthService $auth,
         private readonly BoardRepository $boards,
         private readonly BoardColumnRepository $columns,
+        ?WebhookNotifier $webhooks = null,
     ) {
         parent::__construct($auth);
+        $this->webhooks = $webhooks ?? new WebhookNotifier();
     }
 
     public function __invoke(Request $request): Response
@@ -74,6 +78,7 @@ final class BoardColumnController extends ApiController
         if ($column === null) {
             return $this->notFound('Доска');
         }
+        $this->webhooks->emit('column.created', $column->toArray());
         return $this->data(['column' => $column->toArray()], 201, ['Location' => '/api/columns/' . $column->id]);
     }
 
@@ -109,13 +114,21 @@ final class BoardColumnController extends ApiController
         }
 
         $column = $this->columns->updateForUser($columnId, $ownerId, $changes);
-        return $column === null ? $this->notFound('Колонка') : $this->data(['column' => $column->toArray()]);
+        if ($column === null) {
+            return $this->notFound('Колонка');
+        }
+
+        $this->webhooks->emit('column.updated', $column->toArray());
+        return $this->data(['column' => $column->toArray()]);
     }
 
     private function delete(int $columnId, int $ownerId): Response
     {
-        return $this->columns->deleteForUser($columnId, $ownerId)
-            ? $this->noContent()
-            : $this->notFound('Колонка');
+        if (!$this->columns->deleteForUser($columnId, $ownerId)) {
+            return $this->notFound('Колонка');
+        }
+
+        $this->webhooks->emit('column.deleted', ['id' => $columnId]);
+        return $this->noContent();
     }
 }

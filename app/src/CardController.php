@@ -6,12 +6,16 @@ namespace App;
 
 final class CardController extends ApiController
 {
+    private readonly WebhookNotifier $webhooks;
+
     public function __construct(
         AuthService $auth,
         private readonly BoardColumnRepository $columns,
         private readonly CardRepository $cards,
+        ?WebhookNotifier $webhooks = null,
     ) {
         parent::__construct($auth);
+        $this->webhooks = $webhooks ?? new WebhookNotifier();
     }
 
     public function __invoke(Request $request): Response
@@ -76,6 +80,7 @@ final class CardController extends ApiController
         if ($card === null) {
             return $this->notFound('Колонка');
         }
+        $this->webhooks->emit('card.created', $card->toArray());
         return $this->data(['card' => $card->toArray()], 201, ['Location' => '/api/cards/' . $card->id]);
     }
 
@@ -124,13 +129,21 @@ final class CardController extends ApiController
         }
 
         $card = $this->cards->updateForUser($cardId, $ownerId, $changes);
-        return $card === null ? $this->notFound('Карточка') : $this->data(['card' => $card->toArray()]);
+        if ($card === null) {
+            return $this->notFound('Карточка');
+        }
+
+        $this->webhooks->emit('card.updated', $card->toArray());
+        return $this->data(['card' => $card->toArray()]);
     }
 
     private function delete(int $cardId, int $ownerId): Response
     {
-        return $this->cards->deleteForUser($cardId, $ownerId)
-            ? $this->noContent()
-            : $this->notFound('Карточка');
+        if (!$this->cards->deleteForUser($cardId, $ownerId)) {
+            return $this->notFound('Карточка');
+        }
+
+        $this->webhooks->emit('card.deleted', ['id' => $cardId]);
+        return $this->noContent();
     }
 }
